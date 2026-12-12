@@ -8,6 +8,7 @@ export const API_ENDPOINTS = {
   ANALYZE: "/api/analyze",
   GITHUB_TRACK: "/api/github/track",
   CHAT: "/api/chat",
+  RISKS_VALIDATE_ISO: "/api/risks/validate-iso",
 } as const;
 
 export const EXTERNAL_APIS = {

@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { EXTERNAL_APIS } from "@/lib/api";
+import {
+  clampUnitScore,
+  normalizeRiskCategory,
+  normalizeRiskLevel,
+  validateProjectRisksIso,
+  type IsoProjectValidationSummary,
+} from "@/lib/risk/iso-validation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -104,13 +111,13 @@ export async function POST(req: NextRequest) {
       ],
       "risks": [
         {
-          "title": "Risk title",
-          "description": "Details",
-          "category": "technical" | "timeline" | "compliance",
+          "title": "Risk title (ISO 31000 risk event)",
+          "description": "Cause, risk event, and technical/business consequence aligned with ISO 31000 / ISO 27001 / ISO 25010 / ISO 16085",
+          "category": "technical" | "resource" | "scope" | "timeline" | "external" | "security",
           "level": "critical" | "high" | "medium" | "low",
           "probability": 0.5,
           "impact": 0.7,
-          "mitigation_strategy": "Mitigation steps"
+          "mitigation_strategy": "Concrete, actionable risk treatment steps (preventive/corrective controls)"
         }
       ],
       "ai_insights": [
@@ -261,26 +268,27 @@ export async function POST(req: NextRequest) {
       await supabase.from("sprints").insert(sprintsToInsert);
     }
 
-    // D. Insert Risks
+    // D. Insert Risks (with ISO 31000 / 27001 / 25010 / 16085 validation)
+    let isoValidation: IsoProjectValidationSummary = validateProjectRisksIso([]);
     if (resultJson.risks && resultJson.risks.length > 0) {
       const risksToInsert = resultJson.risks.map((r: any) => {
-        let category = String(r.category || "technical").toLowerCase().trim();
-        if (!["technical", "resource", "scope", "timeline", "external", "security"].includes(category)) category = "technical";
-
-        let level = String(r.level || "medium").toLowerCase().trim();
-        if (!["low", "medium", "high", "critical"].includes(level)) level = "medium";
+        const category = normalizeRiskCategory(r.category);
+        const level = normalizeRiskLevel(r.level);
+        const probability = clampUnitScore(r.probability, 0.5);
+        const impact = clampUnitScore(r.impact, 0.5);
 
         return {
           project_id: projectId,
           title: r.title || "Timeline Blocker Risk Threat",
           description: r.description || "Underspecified architectural component dependency.",
-          category: category,
-          level: level,
-          probability: Number(r.probability) || 0.5,
-          impact: Number(r.impact) || 0.5,
+          category,
+          level,
+          probability,
+          impact,
           mitigation_strategy: r.mitigation_strategy || "Conduct detailed technical evaluation spike."
         };
       });
+      isoValidation = validateProjectRisksIso(risksToInsert);
       await supabase.from("risks").insert(risksToInsert);
     }
 
@@ -313,7 +321,7 @@ export async function POST(req: NextRequest) {
       await supabase.from("ai_insights").insert(insightsToInsert);
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, isoValidation });
   } catch (error: any) {
     console.error("Critical API Analysis error:", error);
     return NextResponse.json({ error: error.message || "Failed during requirements analysis run" }, { status: 500 });

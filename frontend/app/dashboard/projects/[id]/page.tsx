@@ -7,7 +7,8 @@ import {
   Building2, Sparkles, BrainCircuit, Calendar, FileText,
   AlertTriangle, ShieldAlert, CheckCircle2, Loader2, Users,
   Plus, ChevronRight, X, UploadCloud, FileClock,
-  UserPlus, Check, Trash2, FolderGit2, ArrowLeft
+  UserPlus, Check, Trash2, FolderGit2, ArrowLeft,
+  ShieldCheck, RefreshCw
 } from "lucide-react";
 import { useWorkspace } from "@/lib/contexts/workspace-context";
 import { createClient } from "@/lib/supabase/client";
@@ -15,7 +16,13 @@ import { ProjectChat } from "@/components/dashboard/project-chat";
 import { GithubTracker } from "@/components/dashboard/github-tracker";
 import { ClientVisibilityControls } from "@/components/client/client-visibility-controls";
 import { ClientPortalProvider } from "@/lib/contexts/client-portal-context";
-import { extractTextViaServer, analyzeProjectApi } from "@/lib/api";
+import { extractTextViaServer, analyzeProjectApi, validateProjectRisksIsoApi } from "@/lib/api";
+import {
+  validateProjectRisksIso,
+  validateRiskAgainstIso,
+  type IsoProjectValidationSummary,
+  type IsoRiskValidationResult,
+} from "@/lib/risk/iso-validation";
 import { cn } from "@/lib/utils";
 
 type TabType = "documents" | "requirements" | "sprints" | "risks" | "github" | "client";
@@ -116,6 +123,8 @@ export default function ProjectDetailsPage() {
 
   const [selectedReq, setSelectedReq] = React.useState<any>(null);
   const [selectedRisk, setSelectedRisk] = React.useState<any>(null);
+  const [isoValidation, setIsoValidation] = React.useState<IsoProjectValidationSummary | null>(null);
+  const [isValidatingIso, setIsValidatingIso] = React.useState(false);
 
   const loadProjectData = async () => {
     setLoading(true);
@@ -149,6 +158,7 @@ export default function ProjectDetailsPage() {
     setSprints(sprintsData || []);
     setTasks(tasksData || []);
     setRisks(risksData || []);
+    setIsoValidation(validateProjectRisksIso(risksData || []));
     setSources((sourcesData || []).map((s: any, idx: number) => ({
       id: s.id,
       title: s.title,
@@ -247,6 +257,24 @@ export default function ProjectDetailsPage() {
       alert(err.message || "Analysis failed.");
       setIsRunningAgent(false);
     }
+  };
+
+  const runIsoValidation = async () => {
+    setIsValidatingIso(true);
+    try {
+      const summary = await validateProjectRisksIsoApi({ projectId: id });
+      setIsoValidation(summary);
+    } catch (err) {
+      // Fallback to local deterministic ISO validation if network fails
+      setIsoValidation(validateProjectRisksIso(risks));
+    } finally {
+      setIsValidatingIso(false);
+    }
+  };
+
+  const getRiskIsoResult = (risk: any): IsoRiskValidationResult => {
+    const matched = isoValidation?.results.find((r) => r.riskId && r.riskId === risk.id);
+    return matched || validateRiskAgainstIso(risk);
   };
 
   const handleDeleteSource = async (sourceId: string) => {
@@ -684,26 +712,83 @@ export default function ProjectDetailsPage() {
 
               {/* Risks tab */}
               {activeTab === "risks" && (
-                <motion.div key="risks" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-2.5">
-                  {risks.length > 0 ? risks.map((risk) => (
-                    <div
-                      key={risk.id}
-                      onClick={() => setSelectedRisk(risk)}
-                      className="bg-white rounded-2xl border border-zinc-100 hover:border-zinc-200 hover:shadow-sm p-4 cursor-pointer flex items-center gap-4 group transition-all"
-                    >
-                      <div className={cn("h-2 w-2 rounded-full flex-shrink-0", priorityStyles[risk.level]?.dot || "bg-zinc-400")} />
-                      <div className="flex-1 min-w-0">
-                        <h4 className="text-sm font-medium text-zinc-900 group-hover:text-indigo-600 transition-colors truncate">{risk.title}</h4>
-                        <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">{risk.description}</p>
+                <motion.div key="risks" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-3">
+                  {risks.length > 0 && isoValidation && (
+                    <div className="bg-white rounded-2xl border border-zinc-100 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start sm:items-center gap-3">
+                        <div className={cn(
+                          "h-9 w-9 rounded-xl flex items-center justify-center flex-shrink-0 border",
+                          isoValidation.overallStatus === "compliant"
+                            ? "bg-emerald-50 text-emerald-600 border-emerald-200"
+                            : isoValidation.overallStatus === "needs_review"
+                              ? "bg-amber-50 text-amber-600 border-amber-200"
+                              : "bg-red-50 text-red-600 border-red-200"
+                        )}>
+                          <ShieldCheck className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-semibold text-zinc-900">ISO Standards Risk Validation</span>
+                            <span className={cn(
+                              "text-[10px] font-medium px-2 py-0.5 rounded-full border",
+                              isoValidation.overallStatus === "compliant"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : isoValidation.overallStatus === "needs_review"
+                                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                                  : "bg-red-50 text-red-700 border-red-200"
+                            )}>
+                              {isoValidation.averageScore}% Score · {isoValidation.compliantCount}/{isoValidation.totalRisks} Compliant
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-400 mt-0.5">
+                            Validated against {isoValidation.standardsApplied.join(", ")}
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span className={cn("text-[10px] font-medium px-2 py-0.5 rounded-full border capitalize", priorityStyles[risk.level]?.pill || "bg-zinc-50 text-zinc-600 border-zinc-200")}>
-                          {risk.level}
-                        </span>
-                        <ChevronRight className="h-4 w-4 text-zinc-300 group-hover:text-zinc-500" />
-                      </div>
+                      <button
+                        onClick={runIsoValidation}
+                        disabled={isValidatingIso}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-zinc-700 transition-colors self-start sm:self-auto disabled:opacity-50"
+                      >
+                        <RefreshCw className={cn("h-3.5 w-3.5", isValidatingIso && "animate-spin")} />
+                        {isValidatingIso ? "Validating..." : "Re-validate ISO"}
+                      </button>
                     </div>
-                  )) : (
+                  )}
+
+                  {risks.length > 0 ? risks.map((risk) => {
+                    const isoResult = getRiskIsoResult(risk);
+                    return (
+                      <div
+                        key={risk.id}
+                        onClick={() => setSelectedRisk(risk)}
+                        className="bg-white rounded-2xl border border-zinc-100 hover:border-zinc-200 hover:shadow-sm p-4 cursor-pointer flex items-center gap-4 group transition-all"
+                      >
+                        <div className={cn("h-2 w-2 rounded-full flex-shrink-0", priorityStyles[risk.level]?.dot || "bg-zinc-400")} />
+                        <div className="flex-1 min-w-0">
+                          <h4 className="text-sm font-medium text-zinc-900 group-hover:text-indigo-600 transition-colors truncate">{risk.title}</h4>
+                          <p className="text-xs text-zinc-400 mt-0.5 line-clamp-1">{risk.description}</p>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <span className={cn(
+                            "hidden sm:inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full border",
+                            isoResult.status === "compliant"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : isoResult.status === "needs_review"
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-red-50 text-red-700 border-red-200"
+                          )}>
+                            <ShieldCheck className="h-3 w-3" />
+                            ISO {isoResult.score}%
+                          </span>
+                          <span className={cn("text-[10px] font-medium px-2 py-0.5 rounded-full border capitalize", priorityStyles[risk.level]?.pill || "bg-zinc-50 text-zinc-600 border-zinc-200")}>
+                            {risk.level}
+                          </span>
+                          <ChevronRight className="h-4 w-4 text-zinc-300 group-hover:text-zinc-500" />
+                        </div>
+                      </div>
+                    );
+                  }) : (
                     <div className="bg-white rounded-2xl border border-zinc-100 p-12 text-center">
                       <ShieldAlert className="h-8 w-8 text-zinc-200 mx-auto mb-3" />
                       <p className="text-sm font-medium text-zinc-600">No risks flagged</p>
@@ -986,43 +1071,95 @@ export default function ProjectDetailsPage() {
 
       {/* Risk detail modal */}
       <AnimatePresence>
-        {selectedRisk && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 0.3 }} exit={{ opacity: 0 }} onClick={() => setSelectedRisk(null)} className="absolute inset-0 bg-black" />
-            <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}
-              className="relative w-full max-w-md bg-white border border-zinc-100 rounded-2xl shadow-xl z-10 p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-zinc-900">Risk Assessment</h3>
-                <button onClick={() => setSelectedRisk(null)} className="h-7 w-7 rounded-lg hover:bg-zinc-50 flex items-center justify-center text-zinc-400">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <h4 className="text-sm font-semibold text-zinc-900">{selectedRisk.title}</h4>
-              <p className="text-sm text-zinc-500 leading-relaxed bg-zinc-50 p-4 rounded-xl">{selectedRisk.description}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-zinc-50 rounded-xl p-3">
-                  <p className="text-xs text-zinc-400 font-medium">Threat Level</p>
-                  <p className="text-sm font-semibold text-zinc-800 mt-1 capitalize">{selectedRisk.level}</p>
+        {selectedRisk && (() => {
+          const isoResult = getRiskIsoResult(selectedRisk);
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 0.3 }} exit={{ opacity: 0 }} onClick={() => setSelectedRisk(null)} className="absolute inset-0 bg-black" />
+              <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}
+                className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white border border-zinc-100 rounded-2xl shadow-xl z-10 p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-zinc-900">Risk Assessment</h3>
+                  <button onClick={() => setSelectedRisk(null)} className="h-7 w-7 rounded-lg hover:bg-zinc-50 flex items-center justify-center text-zinc-400">
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-                <div className="bg-zinc-50 rounded-xl p-3">
-                  <p className="text-xs text-zinc-400 font-medium">Category</p>
-                  <p className="text-sm font-semibold text-zinc-800 mt-1 capitalize">{selectedRisk.category}</p>
+                <h4 className="text-sm font-semibold text-zinc-900">{selectedRisk.title}</h4>
+                <p className="text-sm text-zinc-500 leading-relaxed bg-zinc-50 p-4 rounded-xl">{selectedRisk.description}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-zinc-50 rounded-xl p-3">
+                    <p className="text-xs text-zinc-400 font-medium">Threat Level</p>
+                    <p className="text-sm font-semibold text-zinc-800 mt-1 capitalize">{selectedRisk.level}</p>
+                  </div>
+                  <div className="bg-zinc-50 rounded-xl p-3">
+                    <p className="text-xs text-zinc-400 font-medium">Category</p>
+                    <p className="text-sm font-semibold text-zinc-800 mt-1 capitalize">{selectedRisk.category}</p>
+                  </div>
                 </div>
-              </div>
-              {selectedRisk.mitigation_strategy && (
-                <div>
-                  <p className="text-xs text-zinc-400 font-medium mb-2 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-indigo-400" /> AI Mitigation Strategy
-                  </p>
-                  <p className="text-sm text-zinc-600 leading-relaxed bg-indigo-50/50 p-4 rounded-xl">
-                    {selectedRisk.mitigation_strategy}
-                  </p>
+                {selectedRisk.mitigation_strategy && (
+                  <div>
+                    <p className="text-xs text-zinc-400 font-medium mb-2 flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-indigo-400" /> AI Mitigation Strategy
+                    </p>
+                    <p className="text-sm text-zinc-600 leading-relaxed bg-indigo-50/50 p-4 rounded-xl">
+                      {selectedRisk.mitigation_strategy}
+                    </p>
+                  </div>
+                )}
+
+                {/* ISO Standards Validation Breakdown */}
+                <div className="border-t border-zinc-100 pt-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-zinc-800 flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+                      ISO Standards Validation
+                    </p>
+                    <span className={cn(
+                      "text-[10px] font-medium px-2 py-0.5 rounded-full border",
+                      isoResult.status === "compliant"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : isoResult.status === "needs_review"
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : "bg-red-50 text-red-700 border-red-200"
+                    )}>
+                      {isoResult.score}/100 · {isoResult.status === "compliant" ? "Compliant" : isoResult.status === "needs_review" ? "Needs Review" : "Non-Compliant"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {isoResult.matchedStandards.map((std) => (
+                      <span key={std} className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-600">
+                        {std}
+                      </span>
+                    ))}
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">
+                      Exposure: {(isoResult.riskMatrixScore * 100).toFixed(0)}%
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {isoResult.checks.map((check) => (
+                      <div key={check.id} className="flex items-start gap-2 text-xs bg-zinc-50 rounded-xl p-2.5">
+                        {check.passed ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
+                        ) : (
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-500 mt-0.5 flex-shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-medium text-zinc-800">
+                            {check.label} <span className="text-[10px] text-zinc-400 font-normal">({check.standard} {check.clause})</span>
+                          </p>
+                          <p className="text-[11px] text-zinc-500 mt-0.5">{check.message}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </motion.div>
-          </div>
-        )}
+              </motion.div>
+            </div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Floating chat */}
