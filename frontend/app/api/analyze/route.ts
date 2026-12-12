@@ -8,6 +8,7 @@ import {
   validateProjectRisksIso,
   type IsoProjectValidationSummary,
 } from "@/lib/risk/iso-validation";
+import { evaluateProjectMetrics } from "@/lib/metrics/evaluation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -220,7 +221,7 @@ export async function POST(req: NextRequest) {
     });
 
     // B. Insert Requirements
-    // B. Insert Requirements
+    let insertedRequirements: any[] = [];
     if (resultJson.requirements && resultJson.requirements.length > 0) {
       const requirementsToInsert = resultJson.requirements.map((req: any) => {
         let reqType = String(req.req_type || "functional").toLowerCase().trim();
@@ -247,10 +248,12 @@ export async function POST(req: NextRequest) {
           estimated_effort_hours: Number(req.estimated_effort_hours) || 8
         };
       });
+      insertedRequirements = requirementsToInsert;
       await supabase.from("requirements").insert(requirementsToInsert);
     }
 
     // C. Insert Sprints
+    let insertedSprints: any[] = [];
     if (resultJson.sprints && resultJson.sprints.length > 0) {
       const sprintsToInsert = resultJson.sprints.map((s: any) => {
         let status = String(s.status || "active").toLowerCase().trim();
@@ -265,10 +268,12 @@ export async function POST(req: NextRequest) {
           velocity_points: Number(s.velocity_points) || 10
         };
       });
+      insertedSprints = sprintsToInsert;
       await supabase.from("sprints").insert(sprintsToInsert);
     }
 
     // D. Insert Risks (with ISO 31000 / 27001 / 25010 / 16085 validation)
+    let insertedRisks: any[] = [];
     let isoValidation: IsoProjectValidationSummary = validateProjectRisksIso([]);
     if (resultJson.risks && resultJson.risks.length > 0) {
       const risksToInsert = resultJson.risks.map((r: any) => {
@@ -288,6 +293,7 @@ export async function POST(req: NextRequest) {
           mitigation_strategy: r.mitigation_strategy || "Conduct detailed technical evaluation spike."
         };
       });
+      insertedRisks = risksToInsert;
       isoValidation = validateProjectRisksIso(risksToInsert);
       await supabase.from("risks").insert(risksToInsert);
     }
@@ -321,7 +327,13 @@ export async function POST(req: NextRequest) {
       await supabase.from("ai_insights").insert(insightsToInsert);
     }
 
-    return NextResponse.json({ success: true, isoValidation });
+    const evaluationMetrics = evaluateProjectMetrics({
+      risks: insertedRisks,
+      requirements: insertedRequirements,
+      sprints: insertedSprints,
+    });
+
+    return NextResponse.json({ success: true, isoValidation, evaluationMetrics });
   } catch (error: any) {
     console.error("Critical API Analysis error:", error);
     return NextResponse.json({ error: error.message || "Failed during requirements analysis run" }, { status: 500 });

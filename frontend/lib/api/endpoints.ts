@@ -9,6 +9,7 @@ export const API_ENDPOINTS = {
   GITHUB_TRACK: "/api/github/track",
   CHAT: "/api/chat",
   RISKS_VALIDATE_ISO: "/api/risks/validate-iso",
+  METRICS_EVALUATE: "/api/metrics/evaluate",
 } as const;
 
 export const EXTERNAL_APIS = {

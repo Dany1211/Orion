@@ -1,5 +1,5 @@
 import { API_ENDPOINTS } from "./endpoints";
-import type { IsoProjectValidationSummary, RiskInput } from "@/lib/risk/iso-validation";
+import { validateProjectRisksIso, type IsoProjectValidationSummary, type RiskInput } from "@/lib/risk/iso-validation";
 
 export interface ValidateProjectRisksIsoPayload {
   projectId?: string;
@@ -27,17 +27,7 @@ export async function validateProjectRisksIsoApi(
 
   const data: ValidateProjectRisksIsoResponse = await res.json().catch(() => ({
     success: false,
-    summary: {
-      totalRisks: 0,
-      compliantCount: 0,
-      needsReviewCount: 0,
-      nonCompliantCount: 0,
-      complianceRate: 100,
-      averageScore: 100,
-      overallStatus: "compliant",
-      standardsApplied: [],
-      results: [],
-    },
+    summary: validateProjectRisksIso([]),
     error: "Invalid response from ISO validation service",
   }));
 

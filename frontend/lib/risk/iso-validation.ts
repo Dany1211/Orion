@@ -8,6 +8,8 @@
  * - ISO/IEC 16085 / ISO/IEC 12207 (Software & Systems Engineering Risk Process)
  */
 
+import { evaluateRisksMetrics, type RiskEvaluationMetrics } from "@/lib/metrics/evaluation";
+
 export type IsoComplianceStatus = "compliant" | "needs_review" | "non_compliant";
 
 export type RiskLevelValue = "low" | "medium" | "high" | "critical";
@@ -65,6 +67,7 @@ export interface IsoProjectValidationSummary {
   overallStatus: IsoComplianceStatus;
   standardsApplied: string[];
   results: IsoRiskValidationResult[];
+  evaluationMetrics: RiskEvaluationMetrics;
 }
 
 const VALID_LEVELS: RiskLevelValue[] = ["low", "medium", "high", "critical"];
@@ -445,6 +448,7 @@ export function validateProjectRisksIso(risks: RiskInput[]): IsoProjectValidatio
       overallStatus: "compliant",
       standardsApplied: ["ISO 31000:2018", "ISO/IEC 27001:2022", "ISO/IEC 25010:2023", "ISO/IEC 16085"],
       results: [],
+      evaluationMetrics: evaluateRisksMetrics([]),
     };
   }
 
@@ -474,5 +478,6 @@ export function validateProjectRisksIso(risks: RiskInput[]): IsoProjectValidatio
     overallStatus,
     standardsApplied: Array.from(standardsSet),
     results,
+    evaluationMetrics: evaluateRisksMetrics(risks || []),
   };
 }

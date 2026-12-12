@@ -8,7 +8,7 @@ import {
   AlertTriangle, ShieldAlert, CheckCircle2, Loader2, Users,
   Plus, ChevronRight, X, UploadCloud, FileClock,
   UserPlus, Check, Trash2, FolderGit2, ArrowLeft,
-  ShieldCheck, RefreshCw
+  ShieldCheck, RefreshCw, BarChart3
 } from "lucide-react";
 import { useWorkspace } from "@/lib/contexts/workspace-context";
 import { createClient } from "@/lib/supabase/client";
@@ -16,16 +16,20 @@ import { ProjectChat } from "@/components/dashboard/project-chat";
 import { GithubTracker } from "@/components/dashboard/github-tracker";
 import { ClientVisibilityControls } from "@/components/client/client-visibility-controls";
 import { ClientPortalProvider } from "@/lib/contexts/client-portal-context";
-import { extractTextViaServer, analyzeProjectApi, validateProjectRisksIsoApi } from "@/lib/api";
+import { extractTextViaServer, analyzeProjectApi, validateProjectRisksIsoApi, evaluateProjectMetricsApi } from "@/lib/api";
 import {
   validateProjectRisksIso,
   validateRiskAgainstIso,
   type IsoProjectValidationSummary,
   type IsoRiskValidationResult,
 } from "@/lib/risk/iso-validation";
+import {
+  evaluateProjectMetrics,
+  type ProjectEvaluationReport,
+} from "@/lib/metrics/evaluation";
 import { cn } from "@/lib/utils";
 
-type TabType = "documents" | "requirements" | "sprints" | "risks" | "github" | "client";
+type TabType = "documents" | "requirements" | "sprints" | "risks" | "metrics" | "github" | "client";
 
 interface DocumentSource {
   id: string;
@@ -64,6 +68,7 @@ const TABS: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: "requirements", label: "Requirements", icon: Sparkles },
   { id: "sprints",      label: "Sprints",      icon: Calendar },
   { id: "risks",        label: "Risks",        icon: ShieldAlert },
+  { id: "metrics",      label: "Metrics",      icon: BarChart3 },
   { id: "github",       label: "GitHub",       icon: FolderGit2 },
   { id: "client",       label: "Client",       icon: Users },
 ];
@@ -125,6 +130,8 @@ export default function ProjectDetailsPage() {
   const [selectedRisk, setSelectedRisk] = React.useState<any>(null);
   const [isoValidation, setIsoValidation] = React.useState<IsoProjectValidationSummary | null>(null);
   const [isValidatingIso, setIsValidatingIso] = React.useState(false);
+  const [evaluationReport, setEvaluationReport] = React.useState<ProjectEvaluationReport | null>(null);
+  const [isEvaluatingMetrics, setIsEvaluatingMetrics] = React.useState(false);
 
   const loadProjectData = async () => {
     setLoading(true);
@@ -159,6 +166,14 @@ export default function ProjectDetailsPage() {
     setTasks(tasksData || []);
     setRisks(risksData || []);
     setIsoValidation(validateProjectRisksIso(risksData || []));
+    setEvaluationReport(
+      evaluateProjectMetrics({
+        risks: risksData || [],
+        requirements: reqsData || [],
+        sprints: sprintsData || [],
+        tasks: tasksData || [],
+      })
+    );
     setSources((sourcesData || []).map((s: any, idx: number) => ({
       id: s.id,
       title: s.title,
@@ -275,6 +290,20 @@ export default function ProjectDetailsPage() {
   const getRiskIsoResult = (risk: any): IsoRiskValidationResult => {
     const matched = isoValidation?.results.find((r) => r.riskId && r.riskId === risk.id);
     return matched || validateRiskAgainstIso(risk);
+  };
+
+  const runEvaluationMetrics = async () => {
+    setIsEvaluatingMetrics(true);
+    try {
+      const report = await evaluateProjectMetricsApi({ projectId: id });
+      setEvaluationReport(report);
+    } catch {
+      setEvaluationReport(
+        evaluateProjectMetrics({ risks, requirements, sprints, tasks })
+      );
+    } finally {
+      setIsEvaluatingMetrics(false);
+    }
   };
 
   const handleDeleteSource = async (sourceId: string) => {
@@ -743,6 +772,23 @@ export default function ProjectDetailsPage() {
                           <p className="text-[11px] text-zinc-400 mt-0.5">
                             Validated against {isoValidation.standardsApplied.join(", ")}
                           </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-2">
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-50 border border-zinc-200 text-zinc-700">
+                              Precision: {(isoValidation.evaluationMetrics.multiclass.macroPrecision * 100).toFixed(1)}%
+                            </span>
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-50 border border-zinc-200 text-zinc-700">
+                              Recall: {(isoValidation.evaluationMetrics.multiclass.macroRecall * 100).toFixed(1)}%
+                            </span>
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700">
+                              F1: {(isoValidation.evaluationMetrics.multiclass.macroF1 * 100).toFixed(1)}%
+                            </span>
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-50 border border-zinc-200 text-zinc-700">
+                              MSE: {isoValidation.evaluationMetrics.exposureCalibration.mse.toFixed(4)}
+                            </span>
+                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-zinc-50 border border-zinc-200 text-zinc-700">
+                              RMSE: {isoValidation.evaluationMetrics.exposureCalibration.rmse.toFixed(4)}
+                            </span>
+                          </div>
                         </div>
                       </div>
                       <button
@@ -795,6 +841,186 @@ export default function ProjectDetailsPage() {
                       <p className="text-xs text-zinc-400 mt-1">Run AI analysis to identify timeline and compliance risks.</p>
                     </div>
                   )}
+                </motion.div>
+              )}
+
+              {/* Metrics tab */}
+              {activeTab === "metrics" && evaluationReport && (
+                <motion.div key="metrics" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+                  {/* Overall Evaluation Header */}
+                  <div className="bg-white rounded-2xl border border-zinc-100 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                        <BarChart3 className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-semibold text-zinc-900">Optimal Model & Estimation Evaluation</h3>
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Score: {evaluationReport.overallScore}/100
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          Classification (Precision, Recall, F1-Score) and Regression Error (MSE, RMSE) across risks, requirements, and estimates.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={runEvaluationMetrics}
+                      disabled={isEvaluatingMetrics}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-zinc-700 transition-colors self-start sm:self-auto disabled:opacity-50"
+                    >
+                      <RefreshCw className={cn("h-3.5 w-3.5", isEvaluatingMetrics && "animate-spin")} />
+                      {isEvaluatingMetrics ? "Evaluating..." : "Recalculate Metrics"}
+                    </button>
+                  </div>
+
+                  {/* Classification & Regression Grid */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* 1. Risk Severity Classification */}
+                    <div className="bg-white rounded-2xl border border-zinc-100 p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold text-zinc-900">Risk Severity Classification</h4>
+                        <span className="text-[10px] text-zinc-400">{evaluationReport.riskMetrics.multiclass.totalSamples} risks</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">Macro Precision</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {(evaluationReport.riskMetrics.multiclass.macroPrecision * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">Macro Recall</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {(evaluationReport.riskMetrics.multiclass.macroRecall * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="bg-indigo-50/70 rounded-xl p-3">
+                          <p className="text-[11px] text-indigo-600">Macro F1-Score</p>
+                          <p className="text-base font-semibold text-indigo-700 mt-0.5">
+                            {(evaluationReport.riskMetrics.multiclass.macroF1 * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">High/Critical F1</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {(evaluationReport.riskMetrics.highRiskDetection.f1Score * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. Risk Exposure Calibration (MSE / RMSE) */}
+                    <div className="bg-white rounded-2xl border border-zinc-100 p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold text-zinc-900">Risk Exposure Calibration Error</h4>
+                        <span className="text-[10px] text-zinc-400">{evaluationReport.riskMetrics.exposureCalibration.sampleCount} samples</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">MSE</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {evaluationReport.riskMetrics.exposureCalibration.mse.toFixed(4)}
+                          </p>
+                        </div>
+                        <div className="bg-indigo-50/70 rounded-xl p-3">
+                          <p className="text-[11px] text-indigo-600">RMSE</p>
+                          <p className="text-base font-semibold text-indigo-700 mt-0.5">
+                            {evaluationReport.riskMetrics.exposureCalibration.rmse.toFixed(4)}
+                          </p>
+                        </div>
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">MAE</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {evaluationReport.riskMetrics.exposureCalibration.mae.toFixed(4)}
+                          </p>
+                        </div>
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">R² Score</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {evaluationReport.riskMetrics.exposureCalibration.r2.toFixed(3)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3. Requirement Extraction Quality */}
+                    <div className="bg-white rounded-2xl border border-zinc-100 p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold text-zinc-900">Requirement Extraction Quality</h4>
+                        <span className="text-[10px] text-zinc-400">{evaluationReport.requirementMetrics.totalRequirements} requirements</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">Precision</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {(evaluationReport.requirementMetrics.qualityClassification.precision * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">Recall</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {(evaluationReport.requirementMetrics.qualityClassification.recall * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="bg-indigo-50/70 rounded-xl p-3">
+                          <p className="text-[11px] text-indigo-600">F1-Score</p>
+                          <p className="text-base font-semibold text-indigo-700 mt-0.5">
+                            {(evaluationReport.requirementMetrics.qualityClassification.f1Score * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="bg-zinc-50 rounded-xl p-3">
+                          <p className="text-[11px] text-zinc-400">Criteria Coverage</p>
+                          <p className="text-base font-semibold text-zinc-900 mt-0.5">
+                            {(evaluationReport.requirementMetrics.acceptanceCriteriaRate * 100).toFixed(1)}%
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4. Effort & Sprint Velocity Estimation Error */}
+                    <div className="bg-white rounded-2xl border border-zinc-100 p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold text-zinc-900">
+                          {evaluationReport.estimationMetrics.source === "actual_hours"
+                            ? "Task Effort Estimation Error"
+                            : "Sprint Velocity Calibration Error"}
+                        </h4>
+                        <span className="text-[10px] text-zinc-400">
+                          {evaluationReport.estimationMetrics.source === "actual_hours"
+                            ? `${evaluationReport.estimationMetrics.taskEffortError.sampleCount} tasks`
+                            : `${evaluationReport.estimationMetrics.sprintVelocityError.sampleCount} sprints`}
+                        </span>
+                      </div>
+                      {(() => {
+                        const est =
+                          evaluationReport.estimationMetrics.source === "actual_hours"
+                            ? evaluationReport.estimationMetrics.taskEffortError
+                            : evaluationReport.estimationMetrics.sprintVelocityError;
+                        return (
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="bg-zinc-50 rounded-xl p-3">
+                              <p className="text-[11px] text-zinc-400">MSE</p>
+                              <p className="text-base font-semibold text-zinc-900 mt-0.5">{est.mse.toFixed(4)}</p>
+                            </div>
+                            <div className="bg-indigo-50/70 rounded-xl p-3">
+                              <p className="text-[11px] text-indigo-600">RMSE</p>
+                              <p className="text-base font-semibold text-indigo-700 mt-0.5">{est.rmse.toFixed(4)}</p>
+                            </div>
+                            <div className="bg-zinc-50 rounded-xl p-3">
+                              <p className="text-[11px] text-zinc-400">MAE</p>
+                              <p className="text-base font-semibold text-zinc-900 mt-0.5">{est.mae.toFixed(4)}</p>
+                            </div>
+                            <div className="bg-zinc-50 rounded-xl p-3">
+                              <p className="text-[11px] text-zinc-400">R² Score</p>
+                              <p className="text-base font-semibold text-zinc-900 mt-0.5">{est.r2.toFixed(3)}</p>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
                 </motion.div>
               )}
 
