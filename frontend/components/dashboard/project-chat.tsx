@@ -22,6 +22,7 @@ import {
   Flame,
   Layers
 } from "lucide-react";
+import { streamChatMessage } from "@/lib/api";
 
 interface Message {
   id: string;
@@ -161,44 +162,25 @@ export function ProjectChat({
     setMessages((prev) => [...prev, initialAssistantMessage]);
 
     try {
-      // Send conversation to /api/chat
+      // Send conversation to chat API
       const conversationPayload = newMessages
         .filter((m) => m.id !== "greeting" && !m.id.startsWith("greeting-"))
         .map((m) => ({ role: m.role, content: m.content }));
 
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await streamChatMessage(
+        {
           projectId,
           messages: conversationPayload,
           clientContext,
-        }),
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || `Server responded with ${res.status}`);
-      }
-
-      if (!res.body) throw new Error("No response body");
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let streamedText = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        streamedText += chunk;
-
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantMsgId ? { ...msg, content: streamedText } : msg
-          )
-        );
-      }
+        },
+        (_chunk, streamedText) => {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMsgId ? { ...msg, content: streamedText } : msg
+            )
+          );
+        }
+      );
     } catch (err: any) {
       console.error("Chat error:", err);
       setMessages((prev) =>

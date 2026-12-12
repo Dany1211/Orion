@@ -15,21 +15,10 @@ import { ProjectChat } from "@/components/dashboard/project-chat";
 import { GithubTracker } from "@/components/dashboard/github-tracker";
 import { ClientVisibilityControls } from "@/components/client/client-visibility-controls";
 import { ClientPortalProvider } from "@/lib/contexts/client-portal-context";
+import { extractTextViaServer, analyzeProjectApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type TabType = "documents" | "requirements" | "sprints" | "risks" | "github" | "client";
-
-async function extractTextViaServer(file: File): Promise<string> {
-  const formData = new FormData();
-  formData.append("file", file);
-  const res = await fetch("/api/extract-text", { method: "POST", body: formData });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Text extraction failed");
-  }
-  const data = await res.json();
-  return data.text || "";
-}
 
 interface DocumentSource {
   id: string;
@@ -242,7 +231,7 @@ export default function ProjectDetailsPage() {
     setAgentFinished(false);
     setAgentProgress(0);
     const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const apiPromise = fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: id }) });
+    const apiPromise = analyzeProjectApi(id);
     await delay(800); setAgentProgress(1);
     await delay(1000); setAgentProgress(2);
     await delay(1000); setAgentProgress(3);

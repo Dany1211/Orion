@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Groq from "groq-sdk";
 import { createClient } from "@/lib/supabase/server";
+import { EXTERNAL_APIS } from "@/lib/api";
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
@@ -157,11 +158,11 @@ export async function POST(req: NextRequest) {
 
     // ── Fetch GitHub data in parallel ───────────────────────────────────────
     const [repoRes, commitsRes, pullsRes, issuesRes, contributorsRes] = await Promise.all([
-      fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers: githubHeaders }),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=25&sha=${encodeURIComponent(branch)}`, { headers: githubHeaders }),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/pulls?state=all&per_page=15`, { headers: githubHeaders }),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/issues?state=all&per_page=15`, { headers: githubHeaders }),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/contributors?per_page=10`, { headers: githubHeaders }),
+      fetch(`${EXTERNAL_APIS.GITHUB_BASE}/repos/${owner}/${repo}`, { headers: githubHeaders }),
+      fetch(`${EXTERNAL_APIS.GITHUB_BASE}/repos/${owner}/${repo}/commits?per_page=25&sha=${encodeURIComponent(branch)}`, { headers: githubHeaders }),
+      fetch(`${EXTERNAL_APIS.GITHUB_BASE}/repos/${owner}/${repo}/pulls?state=all&per_page=15`, { headers: githubHeaders }),
+      fetch(`${EXTERNAL_APIS.GITHUB_BASE}/repos/${owner}/${repo}/issues?state=all&per_page=15`, { headers: githubHeaders }),
+      fetch(`${EXTERNAL_APIS.GITHUB_BASE}/repos/${owner}/${repo}/contributors?per_page=10`, { headers: githubHeaders }),
     ]);
 
     if (!repoRes.ok) {

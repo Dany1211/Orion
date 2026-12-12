@@ -27,6 +27,7 @@ import {
   Flame,
   ArrowUpRight
 } from "lucide-react";
+import { getGithubTracking, syncGithubRepository, disconnectGithubRepository } from "@/lib/api";
 
 function GithubIcon({ className = "w-5 h-5" }: { className?: string }) {
   return (
@@ -68,7 +69,7 @@ export function GithubTracker({
     async function loadSavedRepo() {
       if (!projectId) return;
       try {
-        const res = await fetch(`/api/github/track?projectId=${projectId}`);
+        const res = await getGithubTracking(projectId);
         if (res.ok) {
           const json = await res.json();
           if (isMounted && json.success && json.repo) {
@@ -114,21 +115,12 @@ export function GithubTracker({
     setError(null);
 
     try {
-      const res = await fetch("/api/github/track", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId,
-          repoUrl: targetRepo,
-          branch: targetBranch,
-          token: tokenInput.trim() || undefined,
-        }),
+      const result = await syncGithubRepository({
+        projectId,
+        repoUrl: targetRepo,
+        branch: targetBranch,
+        token: tokenInput.trim() || undefined,
       });
-
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Failed to fetch GitHub repository details");
-      }
 
       setData(result);
       localStorage.setItem(`orion_gh_analysis_${projectId}`, JSON.stringify(result));
@@ -162,7 +154,7 @@ export function GithubTracker({
       setRepoInput("");
       localStorage.removeItem(`orion_gh_analysis_${projectId}`);
       try {
-        await fetch(`/api/github/track?projectId=${projectId}`, { method: "DELETE" });
+        await disconnectGithubRepository(projectId);
       } catch (e) {}
       if (onProjectUpdate && project) {
         const meta = { ...project.metadata };

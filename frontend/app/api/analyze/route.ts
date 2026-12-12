@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { EXTERNAL_APIS } from "@/lib/api";
 
 export async function POST(req: NextRequest) {
   try {
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
 
     for (const model of models) {
       try {
-        groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        groqResponse = await fetch(EXTERNAL_APIS.GROQ_CHAT_COMPLETIONS, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
